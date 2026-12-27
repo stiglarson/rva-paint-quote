@@ -26,9 +26,10 @@ st.markdown(
     }
 
     /* Hide default Streamlit branding for a true SaaS feel */
-    #MainMenu {visibility: hidden;}
-    footer {visibility: hidden;}
-    header {visibility: hidden;}
+   #MainMenu {visibility: hidden;}
+ footer {visibility: hidden;}
+ [data-testid="stToolbar"] {visibility: hidden;}
+ header {background: transparent !important;}
     .block-container {
         padding-top: 1.5rem;
         padding-bottom: 3rem;
