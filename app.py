@@ -199,6 +199,43 @@ st.markdown(
 )
 
 
+# ==========================================
+# PRIVATE CLIENT PIN LOCK (OPTIONAL VIA SECRETS)
+# ==========================================
+def require_client_pin():
+    """Locks the app behind a PIN if CLIENT_PIN is set in Streamlit Secrets."""
+    required_pin = st.secrets.get("CLIENT_PIN")
+    if not required_pin:
+        return  # Public demo mode (no PIN set)
+
+    if st.session_state.get("authenticated"):
+        return
+
+    st.markdown(
+        """
+        <div style="max-width: 420px; margin: 5rem auto 1rem auto; text-align: center;">
+            <h2 style="margin-bottom: 0.25rem;">🔒 Private Client Portal</h2>
+            <p style="color: #64748b; font-size: 0.95rem;">Enter your company access PIN to launch the quote engine.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, col, _ = st.columns([1, 1.2, 1])
+    with col:
+        pin_input = st.text_input("Access PIN", type="password", placeholder="••••", label_visibility="collapsed")
+        if st.button("Unlock Quote Engine", type="primary", use_container_width=True):
+            if pin_input == str(required_pin):
+                st.session_state["authenticated"] = True
+                st.rerun()
+            else:
+                st.error("Incorrect PIN. Please try again.")
+    st.stop()
+
+
+require_client_pin()
+
+
 def get_gemini_client():
     api_key = (
         st.secrets.get("Gemini_API_Key")
