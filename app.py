@@ -25,10 +25,13 @@ st.markdown(
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
-    /* Hide default Streamlit branding for a true SaaS feel */
+    /* Clean SaaS chrome without breaking the sidebar toggle */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
-    header {visibility: hidden;}
+    [data-testid="stAppDeployButton"] {display: none;}
+    [data-testid="stDecoration"] {display: none;}
+    header[data-testid="stHeader"] {background: transparent !important;}
+
     .block-container {
         padding-top: 1.5rem;
         padding-bottom: 3rem;
