@@ -1178,10 +1178,13 @@ def render_pin_gate() -> bool:
                     st.rerun()
                 else:
                     st.error("Incorrect PIN. Try again.")
-            if configured_pin == "1234":
+            if configured_pin == "1234" and _get_secret("APP_MODE", "client").lower() == "demo":
                 st.caption("Demo PIN active (`1234`). Override `APP_PIN` in Streamlit Secrets for live clients.")
     return False
 
+
+IS_DEMO = _get_secret("APP_MODE", "client").lower() == "demo"
+ALLOW_TRADE_SWITCH = IS_DEMO or (_get_secret("ALLOW_TRADE_SWITCH", "false").lower() == "true")
 
 init_state()
 if not render_pin_gate():
@@ -1190,42 +1193,62 @@ if not render_pin_gate():
 
 # --- Sidebar: Brand & Demo Switcher ---
 trade_names = list(st.session_state.catalog.keys())
-with st.sidebar:
-    st.title("🛠️ Multi-Trade Engine")
-    st.caption("60-Second White-Label Quote System")
+api_key_default = _get_secret("GEMINI_API_KEY", _get_secret("GOOGLE_API_KEY", ""))
+default_model = _get_secret("GEMINI_MODEL", GEMINI_MODELS[0])
+if default_model not in GEMINI_MODELS:
+    default_model = GEMINI_MODELS[0]
 
-    selected_trade = st.selectbox(
-        "Active Trade Preset",
-        options=trade_names,
-        index=trade_names.index(st.session_state.active_trade)
-        if st.session_state.active_trade in trade_names
-        else 0,
-    )
-    if selected_trade != st.session_state.active_trade:
-        st.session_state.active_trade = selected_trade
-        st.session_state.last_copy = None
-        st.rerun()
+with st.sidebar:
+    if IS_DEMO:
+        st.title("🛠️ Multi-Trade Engine")
+        st.caption("Demo Mode (Internal Controls Visible)")
+    else:
+        preview_brand = st.session_state.catalog[st.session_state.active_trade]["brand"]
+        st.title(preview_brand["company_name"])
+        st.caption("Quote & Proposal Portal")
+
+    if ALLOW_TRADE_SWITCH:
+        selected_trade = st.selectbox(
+            "Active Trade Preset",
+            options=trade_names,
+            index=trade_names.index(st.session_state.active_trade)
+            if st.session_state.active_trade in trade_names
+            else 0,
+        )
+        if selected_trade != st.session_state.active_trade:
+            st.session_state.active_trade = selected_trade
+            st.session_state.last_copy = None
+            st.rerun()
+    else:
+        selected_trade = st.session_state.active_trade
 
     t_data = st.session_state.catalog[st.session_state.active_trade]
     brand = t_data["brand"]
     settings = t_data["settings"]
 
-    st.markdown(f"**Brand:** {brand['company_name']}")
-    st.caption(f"Area: {brand['service_area']}")
+    st.markdown(f"**Service Area:** {brand['service_area']}")
 
-    st.divider()
-    api_key_default = _get_secret("GEMINI_API_KEY", _get_secret("GOOGLE_API_KEY", ""))
-    api_key = st.text_input(
-        "Gemini API Key (Optional)",
-        value=api_key_default,
-        type="password",
-        help="Leave blank to use instant built-in scope & SMS templates ($0 zero-key mode).",
-    )
-    gemini_model = st.selectbox("AI Model", options=GEMINI_MODELS, index=0)
-    if api_key.strip():
-        st.success("AI Scope Writer Ready", icon="✨")
+    if IS_DEMO:
+        st.divider()
+        api_key = st.text_input(
+            "Gemini API Key (Optional)",
+            value=api_key_default,
+            type="password",
+            help="Leave blank to use instant built-in scope & SMS templates ($0 zero-key mode).",
+        )
+        gemini_model = st.selectbox(
+            "AI Model",
+            options=GEMINI_MODELS,
+            index=GEMINI_MODELS.index(default_model),
+        )
+        if api_key.strip():
+            st.success("AI Scope Writer Ready", icon="✨")
+        else:
+            st.info("Running Zero-Key Smart Templates")
     else:
-        st.info("Running Zero-Key Smart Templates")
+        # Read silently from Streamlit Secrets / env vars — never expose to client
+        api_key = api_key_default
+        gemini_model = default_model
 
     st.divider()
     valid_days = int(st.number_input("Quote Valid (Days)", min_value=1, max_value=90, value=int(DEFAULT_CLIENT_CONFIG["quote_valid_days"])))
@@ -1259,8 +1282,8 @@ st.markdown(
 
 tab_quote, tab_matrix, tab_log = st.tabs([
     "⚡ Quote Builder",
-    "🧮 Custom Pricing Matrix",
-    "📋 Saved Quotes & Loom Demo",
+    "🧮 Pricing & Branding",
+    "📋 Saved Quotes & Loom Demo" if IS_DEMO else "📋 Saved Quotes",
 ])
 
 
@@ -1426,7 +1449,7 @@ with tab_quote:
 
         b1, b2 = st.columns(2)
         gen_copy_btn = b1.button(
-            "✨ Generate AI Scope & SMS" if api_key.strip() else "⚡ Refresh Smart Scope & SMS",
+            "✨ Generate Scope & Follow-Up Texts" if api_key.strip() else "⚡ Refresh Scope & Follow-Up Texts",
             type="primary",
             width="stretch",
         )
@@ -1448,9 +1471,12 @@ with tab_quote:
                             addons=chosen_addons, rec=rec, walkthrough_notes=walkthrough_notes,
                             valid_days=valid_days, deposit_pct=deposit_pct,
                         )
-                    st.success(f"Generated via {st.session_state.last_copy['source']}")
+                    st.success(f"Generated via {st.session_state.last_copy['source']}" if IS_DEMO else "Scope and follow-up texts updated.")
                 except Exception as exc:
-                    st.warning(f"AI call hit an issue ({exc}). Using instant smart template instead.")
+                    if IS_DEMO:
+                        st.warning(f"AI call hit an issue ({exc}). Using instant smart template instead.")
+                    else:
+                        st.info("Generated scope and follow-up texts using standard templates.")
                     st.session_state.last_copy = default_copy
             else:
                 st.session_state.last_copy = default_copy
@@ -1501,7 +1527,8 @@ with tab_quote:
                 st.code(active_copy["sms_followup_48h"], language=None)
             with sms_tabs[2]:
                 st.code(active_copy["sms_closeout_7d"], language=None)
-            st.caption(f"Copy source: {active_copy.get('source', 'Smart Template')}")
+            if IS_DEMO:
+                st.caption(f"Copy source: {active_copy.get('source', 'Smart Template')}")
 
 
 # ===========================================================================
@@ -1580,42 +1607,55 @@ with tab_matrix:
         st.success(f"Updated pricing matrix for **{selected_trade}**!")
         st.rerun()
 
-    st.divider()
-    st.markdown("**Add a Brand-New Trade Preset** *(Electrical, Plumbing, HVAC, Concrete, Tree Service, etc.)*")
-    nt1, nt2, nt3 = st.columns([1.4, 1.4, 0.8])
-    new_trade_name = nt1.text_input("New Trade Name", placeholder="e.g., Concrete & Masonry")
-    new_brand_name = nt2.text_input("Contractor Brand Name", placeholder="e.g., Shockoe Slip Concrete")
-    if nt3.button("Create Preset", width="stretch"):
-        nt_clean = new_trade_name.strip()
-        if nt_clean and nt_clean not in st.session_state.catalog:
-            cloned = copy.deepcopy(t_data)
-            if new_brand_name.strip():
-                cloned["brand"]["company_name"] = new_brand_name.strip()
-            st.session_state.catalog[nt_clean] = cloned
-            st.session_state.active_trade = nt_clean
-            st.success(f"Created trade preset **{nt_clean}** -- customize its rates above!")
-            st.rerun()
-        elif nt_clean in st.session_state.catalog:
-            st.warning("That trade name already exists.")
+    if ALLOW_TRADE_SWITCH:
+        st.divider()
+        st.markdown("**Add a Brand-New Trade Preset** *(Electrical, Plumbing, HVAC, Concrete, Tree Service, etc.)*")
+        nt1, nt2, nt3 = st.columns([1.4, 1.4, 0.8])
+        new_trade_name = nt1.text_input("New Trade Name", placeholder="e.g., Concrete & Masonry")
+        new_brand_name = nt2.text_input("Contractor Brand Name", placeholder="e.g., Shockoe Slip Concrete")
+        if nt3.button("Create Preset", width="stretch"):
+            nt_clean = new_trade_name.strip()
+            if nt_clean and nt_clean not in st.session_state.catalog:
+                cloned = copy.deepcopy(t_data)
+                if new_brand_name.strip():
+                    cloned["brand"]["company_name"] = new_brand_name.strip()
+                st.session_state.catalog[nt_clean] = cloned
+                st.session_state.active_trade = nt_clean
+                st.success(f"Created trade preset **{nt_clean}** -- customize its rates above!")
+                st.rerun()
+            elif nt_clean in st.session_state.catalog:
+                st.warning("That trade name already exists.")
 
     st.divider()
     ex1, ex2 = st.columns(2)
-    export_payload = json.dumps(st.session_state.catalog, indent=2)
+    export_payload = json.dumps(
+        st.session_state.catalog if ALLOW_TRADE_SWITCH else {selected_trade: t_data},
+        indent=2,
+    )
     ex1.download_button(
-        "⬇️ Download Full Multi-Trade Config JSON",
+        "⬇️ Download Full Multi-Trade Config JSON" if IS_DEMO else "⬇️ Backup Pricing Settings",
         data=export_payload,
-        file_name="all_trades_config.json",
+        file_name="all_trades_config.json" if IS_DEMO else "pricing_settings_backup.json",
         mime="application/json",
         width="stretch",
     )
-    uploaded_cfg = ex2.file_uploader("Upload Client Config JSON", type=["json"], label_visibility="collapsed")
+    uploaded_cfg = ex2.file_uploader(
+        "Upload Client Config JSON" if IS_DEMO else "Restore Pricing Settings Backup",
+        type=["json"],
+        label_visibility="collapsed",
+    )
     if uploaded_cfg is not None:
         try:
             loaded_cfg = json.loads(uploaded_cfg.read().decode("utf-8"))
             if isinstance(loaded_cfg, dict) and loaded_cfg:
-                st.session_state.catalog = loaded_cfg
-                st.session_state.active_trade = next(iter(loaded_cfg.keys()))
-                st.success("Loaded custom client config JSON!")
+                if ALLOW_TRADE_SWITCH:
+                    st.session_state.catalog = loaded_cfg
+                    st.session_state.active_trade = next(iter(loaded_cfg.keys()))
+                else:
+                    st.session_state.catalog.update(loaded_cfg)
+                    if selected_trade not in loaded_cfg:
+                        st.session_state.active_trade = next(iter(loaded_cfg.keys()))
+                st.success("Pricing settings restored!" if not IS_DEMO else "Loaded custom client config JSON!")
                 st.rerun()
         except Exception as exc:
             st.error(f"Invalid config JSON: {exc}")
@@ -1651,15 +1691,17 @@ with tab_log:
     else:
         st.info("Click **Save Quote to Log** in Tab 1 to track estimates and export CSVs.")
 
-    st.divider()
-    st.subheader(f"🎥 45-Second Loom Outreach Script ({brand['company_name']})")
-    st.code(
-        f'"Hey [Owner Name] -- quick 45-second mockup I built for {brand["company_name"]}.\n\n'
-        f"Instead of losing evenings writing quotes by hand, you punch in the job size for "
-        f"{selected_trade.lower()}, pick difficulty + add-ons, and it spits out Good/Better/Best "
-        f"pricing with your margin guardrail already locked in--so you never accidentally underbid.\n\n"
-        f"One click downloads a clean branded PDF proposal plus your follow-up text messages.\n\n"
-        f"I'm a local student setting these up for Central VA shops for a flat one-time fee--no "
-        f'monthly SaaS contract. Want me to send over your live test link with your exact rates plugged in?"',
-        language=None,
-    )
+    if IS_DEMO:
+        st.divider()
+        st.subheader(f"🎥 45-Second Loom Outreach Script ({brand['company_name']})")
+        st.code(
+            f'"Hey [Owner Name] -- quick 45-second mockup I built for {brand["company_name"]}.\n\n'
+            f"Instead of losing evenings writing quotes by hand, you punch in the job size for "
+            f"{selected_trade.lower()}, pick difficulty + add-ons, and it spits out Good/Better/Best "
+            f"pricing with your margin guardrail already locked in--so you never accidentally underbid.\n\n"
+            f"One click downloads a clean branded PDF proposal plus your follow-up text messages.\n\n"
+            f"I'm a local student setting these up for Central VA shops for a flat one-time fee--no "
+            f'monthly SaaS contract. Want me to send over your live test link with your exact rates plugged in?"',
+            language=None,
+        )
+
